@@ -1,0 +1,466 @@
+// Global variables
+let currentRunId = null;
+let statusCheckInterval = null;
+
+// Toggle between input methods
+function toggleInputMethod() {
+    const method = document.getElementById('input-method').value;
+    const folderInput = document.getElementById('folder-input');
+    const samplesheetInput = document.getElementById('samplesheet-input');
+    
+    if (method === 'folder') {
+        folderInput.style.display = 'block';
+        samplesheetInput.style.display = 'none';
+    } else {
+        folderInput.style.display = 'none';
+        samplesheetInput.style.display = 'block';
+    }
+}
+
+// Toggle DMR population options
+function toggleDMRPopulation() {
+    const checkbox = document.getElementById('dmr-population-scale');
+    const options = document.getElementById('dmr-population-options');
+    options.style.display = checkbox.checked ? 'block' : 'none';
+}
+
+// Tab switching
+function openTab(tabName) {
+    // Hide all tab contents
+    const tabContents = document.getElementsByClassName('tab-content');
+    for (let content of tabContents) {
+        content.classList.remove('active');
+    }
+    
+    // Remove active class from all buttons
+    const tabButtons = document.getElementsByClassName('tab-button');
+    for (let button of tabButtons) {
+        button.classList.remove('active');
+    }
+    
+    // Show selected tab
+    document.getElementById(tabName).classList.add('active');
+    event.target.classList.add('active');
+}
+
+// Scan folder for raw files
+async function scanFolder() {
+    const folderPath = document.getElementById('raw-folder').value;
+    const method = document.getElementById('method').value;
+    
+    if (!folderPath) {
+        showAlert('Please enter a folder path', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/scan_folder', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                folder_path: folderPath,
+                method: method
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            const resultsDiv = document.getElementById('scan-results');
+            resultsDiv.style.display = 'block';
+            resultsDiv.innerHTML = `
+                <h4>Scan Results:</h4>
+                <p><strong>${data.count}</strong> files found</p>
+                <ul style="max-height: 200px; overflow-y: auto;">
+                    ${data.files.map(f => `<li>${f}</li>`).join('')}
+                </ul>
+            `;
+            showAlert('Folder scanned successfully', 'success');
+        } else {
+            showAlert(data.error || 'Error scanning folder', 'error');
+        }
+    } catch (error) {
+        showAlert('Error connecting to server: ' + error.message, 'error');
+    }
+}
+
+// Generate samplesheet
+async function generateSamplesheet() {
+    const folderPath = document.getElementById('raw-folder').value;
+    const referencePath = document.getElementById('reference').value;
+    const method = document.getElementById('method').value;
+    
+    if (!folderPath || !referencePath) {
+        showAlert('Please provide folder path and reference genome', 'warning');
+        return;
+    }
+    
+    try {
+        const response = await fetch('/api/generate_samplesheet', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                folder_path: folderPath,
+                reference_path: referencePath,
+                method: method
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            showAlert('Samplesheet generated successfully!', 'success');
+            
+            // Update input method to show generated samplesheet
+            document.getElementById('input-method').value = 'samplesheet';
+            toggleInputMethod();
+            document.getElementById('samplesheet-path').value = data.samplesheet_path;
+            
+            // Show download option
+            const resultsDiv = document.getElementById('scan-results');
+            resultsDiv.innerHTML += `
+                <p><a href="/download_samplesheet/${data.filename}" download>Download Samplesheet</a></p>
+            `;
+        } else {
+            showAlert(data.error || 'Error generating samplesheet', 'error');
+        }
+    } catch (error) {
+        showAlert('Error connecting to server: ' + error.message, 'error');
+    }
+}
+
+// Collect all parameters
+function collectParameters() {
+    const params = {};
+    
+    // Input parameters
+    const inputMethod = document.getElementById('input-method').value;
+    if (inputMethod === 'folder') {
+        params.input = document.getElementById('samplesheet-path').value || '';
+    } else {
+        params.input = document.getElementById('samplesheet-path').value;
+    }
+    
+    params.outdir = document.getElementById('outdir').value;
+    params.profile = document.getElementById('profile').value;
+    
+    // Mod calling options
+    const doradoModel = document.getElementById('dorado-model').value;
+    if (doradoModel) params.dorado_model = doradoModel;
+    
+    const doradoMod = document.getElementById('dorado-modification').value;
+    if (doradoMod) params.dorado_modification = doradoMod;
+    
+    if (document.getElementById('pacbio-modcall').checked) {
+        params.pacbio_modcall = true;
+    }
+    
+    const pacbioModcaller = document.getElementById('pacbio-modcaller').value;
+    if (pacbioModcaller !== 'jasmine') params.pacbio_modcaller = pacbioModcaller;
+    
+    const ccsmethCm = document.getElementById('ccsmeth-cm-model').value;
+    if (ccsmethCm) params.ccsmeth_cm_model = ccsmethCm;
+    
+    const ccsmethAg = document.getElementById('ccsmeth-ag-model').value;
+    if (ccsmethAg) params.ccsmeth_ag_model = ccsmethAg;
+    
+    // Preprocessing options
+    if (document.getElementById('reset').checked) {
+        params.reset = true;
+    }
+    
+    if (document.getElementById('no-trim').checked) {
+        params.no_trim = true;
+    }
+    
+    // Alignment options
+    const ontAligner = document.getElementById('ont-aligner').value;
+    if (ontAligner !== 'dorado') params.ont_aligner = ontAligner;
+    
+    const pacbioAligner = document.getElementById('pacbio-aligner').value;
+    if (pacbioAligner !== 'pbmm2') params.pacbio_aligner = pacbioAligner;
+    
+    // Pileup options
+    const pileupMethod = document.getElementById('pileup-method').value;
+    if (pileupMethod !== 'pbcpgtools') params.pileup_method = pileupMethod;
+    
+    const pileupCount = document.getElementById('pileup-count').value;
+    if (pileupCount !== 'model') params.pileup_count = pileupCount;
+    
+    if (document.getElementById('denovo').checked) {
+        params.denovo = true;
+    }
+    
+    if (document.getElementById('bedgraph').checked) {
+        params.bedgraph = true;
+    }
+    
+    if (document.getElementById('all-contexts').checked) {
+        params.all_contexts = true;
+    }
+    
+    if (document.getElementById('m6a').checked) {
+        params.m6a = true;
+    }
+    
+    // DMR options
+    if (document.getElementById('skip-snvs').checked) {
+        params.skip_snvs = true;
+    }
+    
+    const haplotypeDmrer = document.getElementById('haplotype-dmrer').value;
+    if (haplotypeDmrer !== 'dss') params.haplotype_dmrer = haplotypeDmrer;
+    
+    if (document.getElementById('dmr-population-scale').checked) {
+        params.dmr_population_scale = true;
+        
+        const populationDmrer = document.getElementById('population-dmrer').value;
+        if (populationDmrer !== 'dss') params.population_dmrer = populationDmrer;
+        
+        const dmrA = document.getElementById('dmr-a').value;
+        if (dmrA) params.dmr_a = dmrA;
+        
+        const dmrB = document.getElementById('dmr-b').value;
+        if (dmrB) params.dmr_b = dmrB;
+    }
+    
+    // Fiber-seq options
+    if (document.getElementById('fiberseq-enable').checked) {
+        params.fiberseq = true;
+    }
+    
+    // Other options
+    const email = document.getElementById('email').value;
+    if (email) params.email = email;
+    
+    const multiqcTitle = document.getElementById('multiqc-title').value;
+    if (multiqcTitle) params.multiqc_title = multiqcTitle;
+    
+    const publishMode = document.getElementById('publish-dir-mode').value;
+    if (publishMode !== 'copy') params.publish_dir_mode = publishMode;
+    
+    return params;
+}
+
+// Build command string for preview
+function buildCommandString(params) {
+    let cmd = 'nextflow run nf-core/methylong -r dev';
+    
+    for (const [key, value] of Object.entries(params)) {
+        if (key === 'profile') {
+            cmd += ` -profile ${value}`;
+        } else if (key === 'run_id' || key === 'work_dir') {
+            continue;
+        } else if (typeof value === 'boolean' && value) {
+            cmd += ` --${key}`;
+        } else if (value !== null && value !== '') {
+            cmd += ` --${key} ${value}`;
+        }
+    }
+    
+    return cmd;
+}
+
+// Show command preview
+function showCommandPreview() {
+    const params = collectParameters();
+    const commandText = buildCommandString(params);
+    
+    document.getElementById('command-preview').style.display = 'block';
+    document.getElementById('command-text').textContent = commandText;
+}
+
+// Run pipeline
+async function runPipeline() {
+    const params = collectParameters();
+    
+    // Validate required parameters
+    if (!params.input) {
+        showAlert('Please provide input samplesheet', 'warning');
+        return;
+    }
+    
+    if (!params.outdir) {
+        showAlert('Please provide output directory', 'warning');
+        return;
+    }
+    
+    // Check for DMR population scale requirements
+    if (params.dmr_population_scale && (!params.dmr_a || !params.dmr_b)) {
+        showAlert('DMR population scale requires both Group A and Group B names', 'warning');
+        return;
+    }
+    
+    try {
+        showAlert('Starting pipeline...', 'info');
+        
+        const response = await fetch('/api/run_pipeline', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(params)
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            currentRunId = data.run_id;
+            showAlert('Pipeline started successfully!', 'success');
+            
+            // Start status monitoring
+            startStatusMonitoring(data.run_id);
+            
+            // Refresh run list
+            loadRunList();
+        } else {
+            showAlert(data.error || 'Error starting pipeline', 'error');
+        }
+    } catch (error) {
+        showAlert('Error connecting to server: ' + error.message, 'error');
+    }
+}
+
+// Start monitoring pipeline status
+function startStatusMonitoring(runId) {
+    if (statusCheckInterval) {
+        clearInterval(statusCheckInterval);
+    }
+    
+    statusCheckInterval = setInterval(() => {
+        checkRunStatus(runId);
+    }, 5000); // Check every 5 seconds
+    
+    // Check immediately
+    checkRunStatus(runId);
+}
+
+// Check run status
+async function checkRunStatus(runId) {
+    try {
+        const response = await fetch(`/api/run_status/${runId}`);
+        const data = await response.json();
+        
+        if (response.ok) {
+            updateStatusDisplay(data);
+            
+            // Stop monitoring if completed or failed
+            if (data.status === 'completed' || data.status === 'failed' || data.status === 'error') {
+                clearInterval(statusCheckInterval);
+                statusCheckInterval = null;
+            }
+        }
+    } catch (error) {
+        console.error('Error checking status:', error);
+    }
+}
+
+// Update status display
+function updateStatusDisplay(runData) {
+    const statusBox = document.getElementById('run-status');
+    let statusClass = '';
+    let statusMessage = '';
+    
+    switch (runData.status) {
+        case 'queued':
+            statusClass = 'status-box';
+            statusMessage = '<div class="spinner"></div> Pipeline queued...';
+            break;
+        case 'running':
+            statusClass = 'status-box status-running';
+            statusMessage = '<div class="spinner"></div> Pipeline running...';
+            break;
+        case 'completed':
+            statusClass = 'status-box status-completed';
+            statusMessage = '✓ Pipeline completed successfully!';
+            break;
+        case 'failed':
+            statusClass = 'status-box status-failed';
+            statusMessage = '✗ Pipeline failed. Check logs for details.';
+            if (runData.stderr) {
+                statusMessage += `<pre style="max-height: 300px; overflow-y: auto;">${runData.stderr}</pre>`;
+            }
+            break;
+        case 'error':
+            statusClass = 'status-box status-failed';
+            statusMessage = '✗ Error: ' + (runData.error || 'Unknown error');
+            break;
+        default:
+            statusClass = 'status-box';
+            statusMessage = 'Unknown status';
+    }
+    
+    statusBox.className = statusClass;
+    statusBox.innerHTML = `
+        <h4>Run ID: ${currentRunId || 'N/A'}</h4>
+        <p>${statusMessage}</p>
+        <p><small>Started: ${runData.start_time || 'N/A'}</small></p>
+        ${runData.end_time ? `<p><small>Ended: ${runData.end_time}</small></p>` : ''}
+    `;
+}
+
+// Load run list
+async function loadRunList() {
+    try {
+        const response = await fetch('/api/list_runs');
+        const data = await response.json();
+        
+        if (response.ok && data.runs) {
+            const container = document.getElementById('runs-container');
+            
+            if (data.runs.length === 0) {
+                container.innerHTML = '<p>No runs yet</p>';
+                return;
+            }
+            
+            container.innerHTML = data.runs.map(run => `
+                <div class="run-item" onclick="viewRun('${run.run_id}')">
+                    <div class="run-id">Run ID: ${run.run_id}</div>
+                    <span class="run-status ${run.status}">${run.status.toUpperCase()}</span>
+                    <div style="margin-top: 5px;">
+                        <small>Started: ${new Date(run.start_time).toLocaleString()}</small>
+                        ${run.end_time ? `<br><small>Ended: ${new Date(run.end_time).toLocaleString()}</small>` : ''}
+                    </div>
+                </div>
+            `).join('');
+        }
+    } catch (error) {
+        console.error('Error loading run list:', error);
+    }
+}
+
+// View specific run
+function viewRun(runId) {
+    currentRunId = runId;
+    startStatusMonitoring(runId);
+}
+
+// Show alert message
+function showAlert(message, type) {
+    // Create alert element
+    const alert = document.createElement('div');
+    alert.className = `alert alert-${type}`;
+    alert.textContent = message;
+    
+    // Insert at top of main content
+    const mainContent = document.querySelector('.main-content');
+    mainContent.insertBefore(alert, mainContent.firstChild);
+    
+    // Remove after 5 seconds
+    setTimeout(() => {
+        alert.remove();
+    }, 5000);
+}
+
+// Initialize on page load
+document.addEventListener('DOMContentLoaded', function() {
+    // Load existing runs
+    loadRunList();
+    
+    // Set up auto-refresh for run list
+    setInterval(loadRunList, 30000); // Refresh every 30 seconds
+});

@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>nf-core/methylong Web GUI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🧬 nf-core/methylong Pipeline GUI</h1>
+            <p class="subtitle">Extract methylation calls from long reads</p>
+            <p class="version-badge">v2.0 with DuckDB Integration 🦆</p>
+        </header>
+
+        <div class="main-content">
+            <!-- Input Section -->
+            <section class="card">
+                <h2>📁 Input Configuration</h2>
+                
+                <div class="form-group">
+                    <label for="input-method">
+                        <strong>Input Method:</strong>
+                    </label>
+                    <select id="input-method" onchange="toggleInputMethod()">
+                        <option value="folder">Generate from Folder</option>
+                        <option value="samplesheet">Use Existing Samplesheet</option>
+                    </select>
+                </div>
+
+                <div id="folder-input" class="input-section">
+                    <div class="form-group">
+                        <label for="raw-folder">Raw Data Folder:</label>
+                        <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+                            <input type="text" id="raw-folder" placeholder="/path/to/raw/files" style="flex: 1;">
+                            <button class="btn-secondary" onclick="openFolderBrowser('raw-folder')">📁 Browse</button>
+                        </div>
+                        <button onclick="scanFolder()">Scan Folder</button>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="reference">Reference Genome:</label>
+                        <div style="display: flex; gap: 10px;">
+                            <input type="text" id="reference" placeholder="/path/to/reference.fasta" style="flex: 1;">
+                            <button class="btn-secondary" onclick="openFileBrowser('reference', ['.fa', '.fasta', '.fna', '.fa.gz', '.fasta.gz'])">📄 Browse</button>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="method">Sequencing Method:</label>
+                        <select id="method">
+                            <option value="ont">ONT (Oxford Nanopore)</option>
+                            <option value="pacbio">PacBio (HiFi)</option>
+                        </select>
+                    </div>
+                    
+                    <div id="scan-results" class="info-box" style="display: none;"></div>
+                    
+                    <div class="info-box" style="background: #e3f2fd; margin: 10px 0;">
+                        <p><strong>📝 Instructions:</strong></p>
+                        <ol style="margin: 5px 0; padding-left: 20px;">
+                            <li>Enter or browse for the raw data folder</li>
+                            <li>Click "Scan Folder" to verify files</li>
+                            <li>Enter or browse for the reference genome</li>
+                            <li>Select the sequencing method</li>
+                            <li>Click "Generate Samplesheet"</li>
+                        </ol>
+                    </div>
+                    
+                    <button class="btn-primary" onclick="generateSamplesheet()">Generate Samplesheet</button>
+                </div>
+
+                <div id="samplesheet-input" class="input-section" style="display: none;">
+                    <div class="form-group">
+                        <label for="samplesheet-path">Samplesheet Path:</label>
+                        <div style="display: flex; gap: 10px;">
+                            <input type="text" id="samplesheet-path" placeholder="/path/to/samplesheet.csv" style="flex: 1;">
+                            <button class="btn-secondary" onclick="openFileBrowser('samplesheet-path', ['.csv'])">📄 Browse</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="outdir">Output Directory:</label>
+                    <div style="display: flex; gap: 10px;">
+                        <input type="text" id="outdir" placeholder="/path/to/output" value="./results" style="flex: 1;">
+                        <button class="btn-secondary" onclick="openFolderBrowser('outdir')">📁 Browse</button>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="profile">Execution Profile:</label>
+                    <select id="profile">
+                        <option value="docker">Docker</option>
+                        <option value="singularity">Singularity</option>
+                        <option value="conda">Conda</option>
+                        <option value="apptainer">Apptainer</option>
+                        <option value="podman">Podman</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label for="resource-profile">Resource Profile:</label>
+                    <div style="display: flex; gap: 10px; align-items: center;">
+                        <select id="resource-profile" style="flex: 1;">
+                            <option value="">None (Use defaults)</option>
+                        </select>
+                        <button class="btn-secondary" onclick="openResourceProfileManager()">⚙️ Manage Profiles</button>
+                    </div>
+                    <small>Configure CPU, memory, and time limits for pipeline processes</small>
+                </div>
+            </section>
+
+            <!-- Pipeline Options -->
+            <section class="card">
+                <h2>⚙️ Pipeline Parameters</h2>
+                
+                <div class="tabs">
+                    <button class="tab-button active" onclick="openTab('mod-calling')">Mod Calling</button>
+                    <button class="tab-button" onclick="openTab('preprocessing')">Preprocessing</button>
+                    <button class="tab-button" onclick="openTab('alignment')">Alignment</button>
+                    <button class="tab-button" onclick="openTab('pileup')">Pileup</button>
+                    <button class="tab-button" onclick="openTab('dmr')">DMR Analysis</button>
+                    <button class="tab-button" onclick="openTab('fiberseq')">Fiber-seq</button>
+                    <button class="tab-button" onclick="openTab('other')">Other</button>
+                </div>
+
+                <!-- Mod Calling Options -->
+                <div id="mod-calling" class="tab-content active">
+                    <h3>Modification Calling Options</h3>
+                    
+                    <div class="form-group">
+                        <label for="dorado-device">Dorado Device:</label>
+                        <select id="dorado-device">
+                            <option value="auto">Auto (default)</option>
+                            <option value="cpu">CPU Only</option>
+                            <option value="cuda:all">GPU (CUDA - All GPUs)</option>
+                            <option value="cuda:0">GPU (CUDA - GPU 0)</option>
+                            <option value="cuda:1">GPU (CUDA - GPU 1)</option>
+                            <option value="cuda:2">GPU (CUDA - GPU 2)</option>
+                            <option value="cuda:3">GPU (CUDA - GPU 3)</option>
+                        </select>
+                        <small>Device for Dorado basecaller (auto, cpu, or cuda)</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="dorado-model">Dorado Model:</label>
+                        <input type="text" id="dorado-model" value="sup" placeholder="sup">
+                        <small>Dorado basecalling model (e.g., sup, hac)</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="dorado-modification">Dorado Modification:</label>
+                        <input type="text" id="dorado-modification" value="5mC_5hmC" placeholder="5mC_5hmC">
+                        <small>Modification types to call (e.g., 5mC_5hmC, 6mA)</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="pacbio-modcall">
+                            PacBio Modification Calling
+                        </label>
+                        <small>Enable modification calling for PacBio unmodified BAM inputs</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="pacbio-modcaller">PacBio Modcaller:</label>
+                        <select id="pacbio-modcaller">
+                            <option value="jasmine">Jasmine (default)</option>
+                            <option value="ccsmeth">CCSMeth</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="ccsmeth-cm-model">CCSMeth Call Mods Model:</label>
+                        <input type="text" id="ccsmeth-cm-model" placeholder="Default model path">
+                        <small>Path to CCSMeth call_mods model (leave empty for default)</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="ccsmeth-ag-model">CCSMeth Aggregate Model:</label>
+                        <input type="text" id="ccsmeth-ag-model" placeholder="Default model path">
+                        <small>Path to CCSMeth call_freqb model (leave empty for default)</small>
+                    </div>
+                </div>
+
+                <!-- Preprocessing Options -->
+                <div id="preprocessing" class="tab-content">
+                    <h3>Preprocessing Options</h3>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="reset">
+                            Reset Alignment Information
+                        </label>
+                        <small>Remove alignment info added by aligners and update flags</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="no-trim">
+                            Skip Trimming (ONT)
+                        </label>
+                        <small>Skip trimming in ONT workflow, start from alignment</small>
+                    </div>
+                </div>
+
+                <!-- Alignment Options -->
+                <div id="alignment" class="tab-content">
+                    <h3>Alignment Options</h3>
+                    
+                    <div class="form-group">
+                        <label for="dorado-aligner-device">Dorado Aligner Device:</label>
+                        <select id="dorado-aligner-device">
+                            <option value="auto">Auto (default)</option>
+                            <option value="cpu">CPU Only</option>
+                            <option value="cuda:all">GPU (CUDA - All GPUs)</option>
+                            <option value="cuda:0">GPU (CUDA - GPU 0)</option>
+                            <option value="cuda:1">GPU (CUDA - GPU 1)</option>
+                            <option value="cuda:2">GPU (CUDA - GPU 2)</option>
+                            <option value="cuda:3">GPU (CUDA - GPU 3)</option>
+                        </select>
+                        <small>Device for Dorado aligner (auto, cpu, or cuda)</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="ont-aligner">ONT Aligner:</label>
+                        <select id="ont-aligner">
+                            <option value="dorado">Dorado (default)</option>
+                            <option value="minimap2">Minimap2</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="pacbio-aligner">PacBio Aligner:</label>
+                        <select id="pacbio-aligner">
+                            <option value="pbmm2">pbmm2 (default)</option>
+                            <option value="minimap2">Minimap2</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Pileup Options -->
+                <div id="pileup" class="tab-content">
+                    <h3>Modification Pileup Options</h3>
+                    
+                    <div class="form-group">
+                        <label for="pileup-method">Pileup Method (PacBio):</label>
+                        <select id="pileup-method">
+                            <option value="pbcpgtools">pb-CpG-tools (default)</option>
+                            <option value="modkit">modkit</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="pileup-count">Pileup Mode (pbcpgtools):</label>
+                        <select id="pileup-count">
+                            <option value="model">Model (default)</option>
+                            <option value="count">Count</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="denovo">
+                            De Novo Pileup
+                        </label>
+                        <small>Identify CG sites from reads (reference-free)</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="bedgraph">
+                            Generate BedGraph
+                        </label>
+                        <small>Output results in BedGraph format</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="all-contexts">
+                            All Contexts
+                        </label>
+                        <small>Pileup all methylation contexts (not just CpG)</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="m6a">
+                            m6A Pileup
+                        </label>
+                        <small>Include m6A motif pileup</small>
+                    </div>
+                </div>
+
+                <!-- DMR Options -->
+                <div id="dmr" class="tab-content">
+                    <h3>DMR Analysis Options</h3>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="skip-snvs">
+                            Skip SNV Calling and Phasing
+                        </label>
+                        <small>Skip SNV call and haplotype phasing steps</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="haplotype-dmrer">Haplotype DMR Method:</label>
+                        <select id="haplotype-dmrer">
+                            <option value="dss">DSS (default)</option>
+                            <option value="modkit">modkit</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="dmr-population-scale" onchange="toggleDMRPopulation()">
+                            Population-Scale DMR Analysis
+                        </label>
+                        <small>Perform DMR analysis across population groups</small>
+                    </div>
+                    
+                    <div id="dmr-population-options" style="display: none;">
+                        <div class="form-group">
+                            <label for="population-dmrer">Population DMR Method:</label>
+                            <select id="population-dmrer">
+                                <option value="dss">DSS (default)</option>
+                                <option value="modkit">modkit</option>
+                            </select>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="dmr-a">DMR Group A:</label>
+                            <input type="text" id="dmr-a" placeholder="group_name_1">
+                            <small>First group name for comparison</small>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label for="dmr-b">DMR Group B:</label>
+                            <input type="text" id="dmr-b" placeholder="group_name_2">
+                            <small>Second group name for comparison</small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Fiber-seq Options -->
+                <div id="fiberseq" class="tab-content">
+                    <h3>Fiber-seq Options</h3>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="fiberseq-enable">
+                            Enable Fiber-seq Analysis
+                        </label>
+                        <small>Perform m6A calling for Fiber-seq data</small>
+                    </div>
+                </div>
+
+                <!-- Other Options -->
+                <div id="other" class="tab-content">
+                    <h3>Other Options</h3>
+                    
+                    <div class="form-group">
+                        <label for="email">Email Notification:</label>
+                        <input type="email" id="email" placeholder="your@email.com">
+                        <small>Receive completion summary via email</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="multiqc-title">MultiQC Report Title:</label>
+                        <input type="text" id="multiqc-title" placeholder="Custom report title">
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="publish-dir-mode">Publish Directory Mode:</label>
+                        <select id="publish-dir-mode">
+                            <option value="copy">Copy (default)</option>
+                            <option value="symlink">Symlink</option>
+                            <option value="rellink">Relative Link</option>
+                            <option value="link">Hard Link</option>
+                            <option value="move">Move</option>
+                        </select>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Run Controls -->
+            <section class="card">
+                <h2>🚀 Pipeline Execution</h2>
+                
+                <button class="btn-primary btn-large" onclick="runPipeline()">
+                    Run Pipeline
+                </button>
+                
+                <button class="btn-secondary" onclick="showCommandPreview()">
+                    Preview Command
+                </button>
+                
+                <div id="command-preview" class="info-box" style="display: none;">
+                    <h4>Nextflow Command:</h4>
+                    <pre id="command-text"></pre>
+                </div>
+            </section>
+
+            <!-- Pipeline Status -->
+            <section class="card">
+                <h2>📊 Pipeline Status</h2>
+                
+                <div id="run-status" class="status-box">
+                    <p>No pipeline running</p>
+                </div>
+                
+                <!-- Pipeline Controls -->
+                <div id="pipeline-controls" style="display: none; margin-top: 15px;">
+                    <button class="btn-warning" onclick="pausePipeline()">
+                        ⏸️ Pause
+                    </button>
+                    <button class="btn-success" onclick="resumePipeline()">
+                        ▶️ Resume
+                    </button>
+                    <button class="btn-danger" onclick="cancelPipeline()">
+                        ⏹️ Cancel
+                    </button>
+                    <button class="btn-secondary" onclick="openLogViewer()">
+                        📄 View Logs
+                    </button>
+                </div>
+                
+                <!-- Current Step Details -->
+                <div id="current-step" style="display: none; margin-top: 20px;">
+                    <h3>Current Step</h3>
+                    <div id="step-details" class="info-box"></div>
+                </div>
+                
+                <!-- Progress Steps Visualization -->
+                <div id="steps-progress" style="display: none; margin-top: 20px;">
+                    <h3>Pipeline Steps</h3>
+                    <div id="steps-container"></div>
+                </div>
+                
+                <!-- Database Stats -->
+                <div style="margin-top: 20px;">
+                    <h3>Database Statistics</h3>
+                    <div id="db-stats" class="info-box">
+                        <p>Loading...</p>
+                    </div>
+                </div>
+                
+                <div id="run-list">
+                    <h3>Recent Runs</h3>
+                    <div id="runs-container"></div>
+                </div>
+            </section>
+            
+            <!-- Data Viewer Section -->
+            <section class="card">
+                <h2>🔬 Data Viewer</h2>
+                
+                <div class="form-group">
+                    <label for="data-run-select">Select Run:</label>
+                    <select id="data-run-select" onchange="loadDataForRun()">
+                        <option value="">-- Select a run --</option>
+                    </select>
+                </div>
+                
+                <div class="tabs">
+                    <button class="tab-button active" onclick="openDataTab('pileup-data')">Pileup Data</button>
+                    <button class="tab-button" onclick="openDataTab('dmr-data')">DMR Data</button>
+                    <button class="tab-button" onclick="openDataTab('fiberseq-data')">Fiber-seq Data</button>
+                </div>
+                
+                <!-- Pileup Data Tab -->
+                <div id="pileup-data" class="tab-content active">
+                    <h3>Methylation Pileup Results</h3>
+                    <div id="pileup-summary"></div>
+                    <div id="pileup-table-container" style="max-height: 400px; overflow-y: auto;"></div>
+                </div>
+                
+                <!-- DMR Data Tab -->
+                <div id="dmr-data" class="tab-content">
+                    <h3>DMR Analysis Results</h3>
+                    <div id="dmr-summary"></div>
+                    <div id="dmr-table-container" style="max-height: 400px; overflow-y: auto;"></div>
+                </div>
+                
+                <!-- Fiber-seq Data Tab -->
+                <div id="fiberseq-data" class="tab-content">
+                    <h3>Fiber-seq Results</h3>
+                    <div id="fiberseq-summary"></div>
+                    <div id="fiberseq-table-container" style="max-height: 400px; overflow-y: auto;"></div>
+                </div>
+            </section>
+        </div>
+
+        <!-- File/Folder Browser Modal -->
+        <div id="browser-modal" class="modal" style="display: none;">
+            <div class="modal-content" style="max-width: 800px; max-height: 80vh;">
+                <div class="modal-header">
+                    <h2 id="browser-title">Select Path</h2>
+                    <span class="modal-close" onclick="closeBrowser()">&times;</span>
+                </div>
+                <div class="modal-body">
+                    <!-- Current Path Display -->
+                    <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center;">
+                        <button class="btn-secondary" onclick="navigateUp()" title="Go up one level">⬆️ Up</button>
+                        <input type="text" id="current-path" readonly style="flex: 1; background: #f5f5f5;">
+                        <button class="btn-secondary" onclick="goToHome()">🏠 Home</button>
+                    </div>
+                    
+                    <!-- Path Items Container -->
+                    <div id="path-items" style="max-height: 400px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; border-radius: 4px; background: white;">
+                        <p>Loading...</p>
+                    </div>
+                    
+                    <!-- Selected Path -->
+                    <div style="margin-top: 15px;">
+                        <label><strong>Selected:</strong></label>
+                        <input type="text" id="selected-path" readonly style="width: 100%; background: #f9f9f9;">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn-secondary" onclick="closeBrowser()">Cancel</button>
+                    <button class="btn-primary" onclick="confirmSelection()">Select</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Resource Profile Manager Modal -->
+        <div id="profile-manager-modal" class="modal" style="display: none;">
+            <div class="modal-content" style="max-width: 900px; max-height: 90vh;">
+                <div class="modal-header">
+                    <h2>⚙️ Resource Profile Manager</h2>
+                    <span class="modal-close" onclick="closeProfileManager()">&times;</span>
+                </div>
+                <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+                    <div class="tabs">
+                        <button class="tab-button active" onclick="openProfileTab('select')">Select Profile</button>
+                        <button class="tab-button" onclick="openProfileTab('create')">Create New</button>
+                        <button class="tab-button" onclick="openProfileTab('edit')">Edit Profile</button>
+                    </div>
+                    
+                    <!-- Select Profile Tab -->
+                    <div id="select-profile-tab" class="tab-content active" style="padding: 20px;">
+                        <div id="profile-list"></div>
+                    </div>
+                    
+                    <!-- Create New Profile Tab -->
+                    <div id="create-profile-tab" class="tab-content" style="padding: 20px;">
+                        <form id="profile-form">
+                            <div class="form-group">
+                                <label for="profile-id">Profile ID:</label>
+                                <input type="text" id="profile-id" placeholder="my_custom_profile" required>
+                                <small>Unique identifier (lowercase, underscores allowed)</small>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="profile-name">Profile Name:</label>
+                                <input type="text" id="profile-name" placeholder="My Custom Profile" required>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="profile-description">Description:</label>
+                                <textarea id="profile-description" rows="2" placeholder="Brief description of this profile"></textarea>
+                            </div>
+                            
+                            <h3>Resource Limits</h3>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+                                <div class="form-group">
+                                    <label for="limit-cpus">Max CPUs:</label>
+                                    <input type="number" id="limit-cpus" min="1" value="16" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="limit-memory">Max Memory (GB):</label>
+                                    <input type="number" id="limit-memory" min="1" value="64" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="limit-time">Max Time (hours):</label>
+                                    <input type="number" id="limit-time" min="1" value="72" required>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="max-forks">Max Parallel Tasks:</label>
+                                <input type="number" id="max-forks" min="1" value="4" required>
+                                <small>Maximum number of processes to run simultaneously</small>
+                            </div>
+                            
+                            <h3>Process Label Defaults</h3>
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Label</th>
+                                        <th>CPUs</th>
+                                        <th>Memory (GB)</th>
+                                        <th>Time (hours)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td>process_low</td>
+                                        <td><input type="number" id="low-cpus" min="1" value="2" required></td>
+                                        <td><input type="number" id="low-memory" min="1" value="8" required></td>
+                                        <td><input type="number" id="low-time" min="1" value="6" required></td>
+                                    </tr>
+                                    <tr>
+                                        <td>process_medium</td>
+                                        <td><input type="number" id="medium-cpus" min="1" value="6" required></td>
+                                        <td><input type="number" id="medium-memory" min="1" value="24" required></td>
+                                        <td><input type="number" id="medium-time" min="1" value="12" required></td>
+                                    </tr>
+                                    <tr>
+                                        <td>process_high</td>
+                                        <td><input type="number" id="high-cpus" min="1" value="12" required></td>
+                                        <td><input type="number" id="high-memory" min="1" value="48" required></td>
+                                        <td><input type="number" id="high-time" min="1" value="24" required></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            
+                            <h3>Process Overrides (Optional)</h3>
+                            <div class="form-group">
+                                <label>
+                                    <input type="checkbox" id="override-dorado" checked>
+                                    Override Dorado (basecalling/alignment)
+                                </label>
+                                <div id="dorado-override" style="margin-left: 25px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                                    <div class="form-group">
+                                        <label>CPUs:</label>
+                                        <input type="number" id="dorado-cpus" min="1" value="12">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Memory (GB):</label>
+                                        <input type="number" id="dorado-memory" min="1" value="32">
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label>
+                                    <input type="checkbox" id="override-minimap2" checked>
+                                    Override Minimap2 (alignment)
+                                </label>
+                                <div id="minimap2-override" style="margin-left: 25px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                                    <div class="form-group">
+                                        <label>CPUs:</label>
+                                        <input type="number" id="minimap2-cpus" min="1" value="12">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Memory (GB):</label>
+                                        <input type="number" id="minimap2-memory" min="1" value="24">
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group">
+                                <label>
+                                    <input type="checkbox" id="override-dmr" checked>
+                                    Override DMR Analysis
+                                </label>
+                                <div id="dmr-override" style="margin-left: 25px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                                    <div class="form-group">
+                                        <label>CPUs:</label>
+                                        <input type="number" id="dmr-cpus" min="1" value="8">
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Memory (GB):</label>
+                                        <input type="number" id="dmr-memory" min="1" value="16">
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div style="margin-top: 20px; display: flex; gap: 10px;">
+                                <button type="button" class="btn-primary" onclick="saveProfile()">Save Profile</button>
+                                <button type="button" class="btn-secondary" onclick="resetProfileForm()">Reset Form</button>
+                            </div>
+                        </form>
+                    </div>
+                    
+                    <!-- Edit Profile Tab -->
+                    <div id="edit-profile-tab" class="tab-content" style="padding: 20px;">
+                        <div class="form-group">
+                            <label for="edit-profile-select">Select Profile to Edit:</label>
+                            <select id="edit-profile-select" onchange="loadProfileForEdit()">
+                                <option value="">-- Select a profile --</option>
+                            </select>
+                        </div>
+                        <div id="edit-profile-content"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Log Viewer Modal -->
+        <div id="log-viewer-modal" class="modal" style="display: none;">
+            <div class="modal-content" style="max-width: 90%; max-height: 90vh; width: 1200px;">
+                <div class="modal-header">
+                    <h2>📄 Nextflow Log Viewer</h2>
+                    <span class="modal-close" onclick="closeLogViewer()">&times;</span>
+                </div>
+                <div class="modal-body" style="padding: 20px;">
+                    <div style="display: flex; gap: 10px; margin-bottom: 15px; align-items: center;">
+                        <button class="btn-secondary" onclick="refreshLog()">
+                            🔄 Refresh
+                        </button>
+                        <button class="btn-secondary" onclick="downloadLog()">
+                            💾 Download
+                        </button>
+                        <button class="btn-secondary" onclick="toggleAutoRefresh()">
+                            <span id="auto-refresh-icon">▶️</span> Auto-refresh
+                        </button>
+                        <label style="margin-left: auto;">
+                            <input type="checkbox" id="follow-log" checked>
+                            Auto-scroll
+                        </label>
+                    </div>
+                    
+                    <div id="log-info" class="info-box" style="margin-bottom: 10px; font-size: 12px;">
+                        <span id="log-status"></span>
+                    </div>
+                    
+                    <div id="log-container" style="
+                        background: #1e1e1e;
+                        color: #d4d4d4;
+                        padding: 15px;
+                        border-radius: 5px;
+                        height: 60vh;
+                        overflow-y: auto;
+                        font-family: 'Courier New', monospace;
+                        font-size: 12px;
+                        line-height: 1.4;
+                        white-space: pre-wrap;
+                        word-wrap: break-word;
+                    ">
+                        Loading log...
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <footer>
+            <p>nf-core/methylong Web GUI | Version 2.0.0 | <a href="https://nf-co.re/methylong" target="_blank">Documentation</a></p>
+        </footer>
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,131 @@
+{
+  "laptop": {
+    "name": "Laptop / Small Desktop",
+    "description": "For laptops and small workstations (8 cores, 16GB RAM)",
+    "resource_limits": {
+      "cpus": 8,
+      "memory": "16.GB",
+      "time": "48.h"
+    },
+    "max_forks": 2,
+    "process_labels": {
+      "process_low": {
+        "cpus": 2,
+        "memory": "4.GB",
+        "time": "6.h"
+      },
+      "process_medium": {
+        "cpus": 4,
+        "memory": "8.GB",
+        "time": "12.h"
+      },
+      "process_high": {
+        "cpus": 6,
+        "memory": "12.GB",
+        "time": "24.h"
+      }
+    },
+    "process_overrides": {
+      "DORADO_.*": {
+        "cpus": 6,
+        "memory": "12.GB"
+      },
+      "MINIMAP2.*": {
+        "cpus": 6,
+        "memory": "8.GB"
+      },
+      "DMR_.*": {
+        "cpus": 4,
+        "memory": "8.GB"
+      }
+    },
+    "created": "2025-11-10T08:31:29.599121",
+    "is_default": true
+  },
+  "workstation": {
+    "name": "Workstation / Mid-range Server",
+    "description": "For workstations and mid-range servers (16 cores, 64GB RAM)",
+    "resource_limits": {
+      "cpus": 16,
+      "memory": "64.GB",
+      "time": "72.h"
+    },
+    "max_forks": 4,
+    "process_labels": {
+      "process_low": {
+        "cpus": 2,
+        "memory": "8.GB",
+        "time": "6.h"
+      },
+      "process_medium": {
+        "cpus": 6,
+        "memory": "24.GB",
+        "time": "12.h"
+      },
+      "process_high": {
+        "cpus": 12,
+        "memory": "48.GB",
+        "time": "24.h"
+      }
+    },
+    "process_overrides": {
+      "DORADO_.*": {
+        "cpus": 12,
+        "memory": "32.GB"
+      },
+      "MINIMAP2.*": {
+        "cpus": 12,
+        "memory": "24.GB"
+      },
+      "DMR_.*": {
+        "cpus": 8,
+        "memory": "16.GB"
+      }
+    },
+    "created": "2025-11-10T08:31:29.599127",
+    "is_default": true
+  },
+  "hpc": {
+    "name": "HPC / High-end Server",
+    "description": "For HPC systems and high-end servers (64+ cores, 256GB+ RAM)",
+    "resource_limits": {
+      "cpus": 64,
+      "memory": "256.GB",
+      "time": "168.h"
+    },
+    "max_forks": 8,
+    "process_labels": {
+      "process_low": {
+        "cpus": 4,
+        "memory": "16.GB",
+        "time": "6.h"
+      },
+      "process_medium": {
+        "cpus": 16,
+        "memory": "64.GB",
+        "time": "12.h"
+      },
+      "process_high": {
+        "cpus": 32,
+        "memory": "128.GB",
+        "time": "24.h"
+      }
+    },
+    "process_overrides": {
+      "DORADO_.*": {
+        "cpus": 24,
+        "memory": "64.GB"
+      },
+      "MINIMAP2.*": {
+        "cpus": 24,
+        "memory": "48.GB"
+      },
+      "DMR_.*": {
+        "cpus": 16,
+        "memory": "32.GB"
+      }
+    },
+    "created": "2025-11-10T08:31:29.599129",
+    "is_default": true
+  }
+}

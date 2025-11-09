@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""
+Web GUI for nf-core/methylong pipeline
+"""
+
+from flask import Flask, render_template, request, jsonify, send_file
+import os
+import subprocess
+import json
+import csv
+from datetime import datetime
+from pathlib import Path
+import threading
+import uuid
+
+app = Flask(__name__)
+app.config['UPLOAD_FOLDER'] = 'uploads'
+app.config['OUTPUT_FOLDER'] = 'results'
+os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+os.makedirs(app.config['OUTPUT_FOLDER'], exist_ok=True)
+
+# Global dict to track pipeline runs
+pipeline_runs = {}
+
+def find_raw_files(folder_path, file_extensions):
+    """Find all files with specified extensions in a folder"""
+    files = []
+    folder = Path(folder_path)
+    if not folder.exists():
+        return []
+    
+    for ext in file_extensions:
+        files.extend(folder.glob(f"**/*.{ext}"))
+        files.extend(folder.glob(f"**/*.{ext}.gz"))
+    
+    return [str(f) for f in files]
+
+def generate_samplesheet(folder_path, reference_path, method, output_path):
+    """Generate samplesheet from folder of raw files"""
+    
+    # Determine file extensions based on method
+    if method == 'ont':
+        extensions = ['bam', 'pod5']
+    else:  # pacbio
+        extensions = ['bam']
+    
+    files = find_raw_files(folder_path, extensions)
+    
+    if not files:
+        raise ValueError(f"No files with extensions {extensions} found in {folder_path}")
+    
+    # Create samplesheet
+    with open(output_path, 'w', newline='') as csvfile:
+        writer = csv.writer(csvfile)
+        writer.writerow(['group', 'sample', 'path', 'ref', 'method'])
+        
+        for i, file_path in enumerate(files, 1):
+            filename = Path(file_path).stem
+            if filename.endswith('.bam'):
+                filename = filename[:-4]
+            elif filename.endswith('.pod5'):
+                filename = filename[:-5]
+            
+            # Use filename as both group and sample (can be customized)
+            group = filename
+            sample = filename
+            
+            writer.writerow([group, sample, file_path, reference_path, method])
+    
+    return output_path
+
+def run_pipeline_async(run_id, params):
+    """Run the pipeline in a separate thread"""
+    try:
+        pipeline_runs[run_id]['status'] = 'running'
+        
+        # Build Nextflow command
+        cmd = ['nextflow', 'run', 'nf-core/methylong']
+        
+        # Add required parameters
+        cmd.extend(['--input', params['input']])
+        cmd.extend(['--outdir', params['outdir']])
+        cmd.extend(['-profile', params['profile']])
+        
+        # Add optional parameters
+        for key, value in params.items():
+            if key in ['input', 'outdir', 'profile', 'run_id']:
+                continue
+            
+            if value is None or value == '':
+                continue
+                
+            if isinstance(value, bool):
+                if value:
+                    cmd.append(f'--{key}')
+            else:
+                cmd.extend([f'--{key}', str(value)])
+        
+        # Add revision for dev branch
+        cmd.extend(['-r', 'dev'])
+        
+        # Run the pipeline
+        result = subprocess.run(
+            cmd,
+            cwd=params.get('work_dir', '.'),
+            capture_output=True,
+            text=True
+        )
+        
+        pipeline_runs[run_id]['status'] = 'completed' if result.returncode == 0 else 'failed'
+        pipeline_runs[run_id]['stdout'] = result.stdout
+        pipeline_runs[run_id]['stderr'] = result.stderr
+        pipeline_runs[run_id]['returncode'] = result.returncode
+        pipeline_runs[run_id]['end_time'] = datetime.now().isoformat()
+        
+    except Exception as e:
+        pipeline_runs[run_id]['status'] = 'error'
+        pipeline_runs[run_id]['error'] = str(e)
+        pipeline_runs[run_id]['end_time'] = datetime.now().isoformat()
+
+@app.route('/')
+def index():
+    """Render main page"""
+    return render_template('index.html')
+
+@app.route('/api/scan_folder', methods=['POST'])
+def scan_folder():
+    """Scan folder for raw files"""
+    data = request.json
+    folder_path = data.get('folder_path')
+    method = data.get('method', 'ont')
+    
+    if not folder_path or not os.path.exists(folder_path):
+        return jsonify({'error': 'Invalid folder path'}), 400
+    
+    if method == 'ont':
+        extensions = ['bam', 'pod5']
+    else:
+        extensions = ['bam']
+    
+    files = find_raw_files(folder_path, extensions)
+    
+    return jsonify({
+        'files': files,
+        'count': len(files)
+    })
+
+@app.route('/api/generate_samplesheet', methods=['POST'])
+def api_generate_samplesheet():
+    """Generate samplesheet from folder"""
+    data = request.json
+    folder_path = data.get('folder_path')
+    reference_path = data.get('reference_path')
+    method = data.get('method')
+    
+    if not all([folder_path, reference_path, method]):
+        return jsonify({'error': 'Missing required parameters'}), 400
+    
+    if not os.path.exists(folder_path):
+        return jsonify({'error': 'Folder path does not exist'}), 400
+    
+    if not os.path.exists(reference_path):
+        return jsonify({'error': 'Reference path does not exist'}), 400
+    
+    # Generate unique filename
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    output_filename = f'samplesheet_{timestamp}.csv'
+    output_path = os.path.join(app.config['UPLOAD_FOLDER'], output_filename)
+    
+    try:
+        generate_samplesheet(folder_path, reference_path, method, output_path)
+        return jsonify({
+            'success': True,
+            'samplesheet_path': output_path,
+            'filename': output_filename
+        })
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/run_pipeline', methods=['POST'])
+def api_run_pipeline():
+    """Start pipeline execution"""
+    data = request.json
+    
+    # Generate unique run ID
+    run_id = str(uuid.uuid4())
+    
+    # Create output directory for this run
+    run_output_dir = os.path.join(app.config['OUTPUT_FOLDER'], run_id)
+    os.makedirs(run_output_dir, exist_ok=True)
+    
+    # Update output directory in params
+    data['outdir'] = run_output_dir
+    
+    # Initialize run info
+    pipeline_runs[run_id] = {
+        'status': 'queued',
+        'params': data,
+        'start_time': datetime.now().isoformat(),
+        'end_time': None
+    }
+    
+    # Start pipeline in background thread
+    thread = threading.Thread(target=run_pipeline_async, args=(run_id, data))
+    thread.daemon = True
+    thread.start()
+    
+    return jsonify({
+        'success': True,
+        'run_id': run_id,
+        'status': 'queued'
+    })
+
+@app.route('/api/run_status/<run_id>', methods=['GET'])
+def api_run_status(run_id):
+    """Get pipeline run status"""
+    if run_id not in pipeline_runs:
+        return jsonify({'error': 'Run ID not found'}), 404
+    
+    return jsonify(pipeline_runs[run_id])
+
+@app.route('/api/list_runs', methods=['GET'])
+def api_list_runs():
+    """List all pipeline runs"""
+    runs = []
+    for run_id, info in pipeline_runs.items():
+        runs.append({
+            'run_id': run_id,
+            'status': info['status'],
+            'start_time': info['start_time'],
+            'end_time': info.get('end_time')
+        })
+    
+    return jsonify({'runs': runs})
+
+@app.route('/download_samplesheet/<filename>')
+def download_samplesheet(filename):
+    """Download generated samplesheet"""
+    filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
+    if os.path.exists(filepath):
+        return send_file(filepath, as_attachment=True)
+    return jsonify({'error': 'File not found'}), 404
+
+if __name__ == '__main__':
+    app.run(debug=True, host='0.0.0.0', port=5000)
